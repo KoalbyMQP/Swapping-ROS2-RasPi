@@ -1,1 +1,4 @@
 # Swapping-ROS2-RasPi
+This repo contains the ROS2 packages intended to run on the Raspberry Pi. These packages are responsible for interacting with the robots physical hardware (i.e. microcontroller, camera) The purpose of these packages is to publish hardware data to the ROS2 workspace through topics, which will be received by the User's computer + ROS2 workspace through the network connection. The user's workspace can then run nodes to process this info and send control requests back to the RasPi workspace which then sends it out to hardware.
+
+Swapping-ROS2 (user's laptop) <---network---> Swapping-ROS2-RasPi (RasPi 5) <---USB---> Hardware
