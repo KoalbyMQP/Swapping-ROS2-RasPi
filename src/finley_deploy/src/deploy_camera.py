@@ -9,28 +9,61 @@ from cv_bridge import CvBridge
 from rclpy.node import Node
 from sensor_msgs.msg import Image
 from rclpy.qos import qos_profile_sensor_data
+import numpy as np
 
 def main():
     rclpy.init()
     node = Node("deploy_camera")
-    rgb_image_publisher = node.create_publisher(
+    rgb_publisher = node.create_publisher(
         Image, 
         "head_camera/image", 
         qos_profile_sensor_data)
 
-    with dai.Pipeline() as pipeline:
-        cam = pipeline.create(dai.node.Camera).build()
-        queue = cam.requestOutput((640, 480), fps=15).createOutputQueue(
+    depth_publisher = node.create_publisher(
+        Image,
+        "head_camera/depth_image", 
+        qos_profile_sensor_data
+    )
+
+    with dai.Pipeline() as pipeline: # With statement shuts down pipeline when node is killed
+        rgb_cam = pipeline.create(dai.node.Camera).build(dai.CameraBoardSocket.CAM_A)
+        left_stereo_cam = pipeline.create(dai.node.Camera).build(dai.CameraBoardSocket.CAM_B)
+        right_stereo_cam = pipeline.create(dai.node.Camera).build(dai.CameraBoardSocket.CAM_C)
+
+        # Create stereo device and request data from left and right stereo cams
+        stereo = pipeline.create(dai.node.StereoDepth)
+        left_stereo_cam.requestOutput((640, 400), fps=15).link(stereo.left)
+        right_stereo_cam.requestOutput((640, 400), fps=15).link(stereo.right)
+        # Align RGB and Depth images
+        stereo.setDepthAlign(dai.CameraBoardSocket.CAM_A)
+        stereo.setOutputSize(640, 480)
+
+        rgb_queue = rgb_cam.requestOutput((640, 480), fps=15).createOutputQueue(
             maxSize=1, #Only hold one frame at a time
             blocking=False) # Drop oldest frame when a new one comes through
+        
+        depth_queue = stereo.depth.createOutputQueue(
+            maxSize=1,
+            blocking=False
+        )
         pipeline.start()
 
+        bridge = CvBridge()
+
         while rclpy.ok() and pipeline.isRunning():
-            frame = queue.get().getCvFrame()
-            msg = CvBridge().cv2_to_imgmsg(frame, encoding="bgr8")
-            msg.header.stamp = node.get_clock().now().to_msg()
-            msg.header.frame_id = "camera"
-            rgb_image_publisher.publish(msg)
+            rgb_frame = rgb_queue.get().getCvFrame() # Get most recent frame
+            rgb_msg = bridge.cv2_to_imgmsg(rgb_frame, encoding="bgr8")
+            rgb_msg.header.stamp = node.get_clock().now().to_msg()
+            rgb_msg.header.frame_id = "camera"
+            rgb_publisher.publish(rgb_msg)
+
+            depth_frame = depth_queue.get().getCvFrame() # Get most recent frame
+            depth_m = depth_frame.astype(np.float32) / 1000.0
+            depth_m[depth_frame == 0] = np.nan  # no measurement
+            depth_msg = bridge.cv2_to_imgmsg(depth_m, encoding="32FC1")
+            depth_msg.header.stamp = node.get_clock().now().to_msg()
+            depth_msg.header.frame_id = "camera"
+            depth_publisher.publish(depth_msg)
 
 
 if __name__ == "__main__":
