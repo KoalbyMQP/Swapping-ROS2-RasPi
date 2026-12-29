@@ -26,6 +26,10 @@ def main():
     )
 
     with dai.Pipeline() as pipeline: # With statement shuts down pipeline when node is killed
+
+        # use saved calibration instead of automatically calibrating
+        pipeline.setAutoCalibrationMode(dai.Pipeline.AutoCalibrationMode.OFF)
+
         rgb_cam = pipeline.create(dai.node.Camera).build(dai.CameraBoardSocket.CAM_A)
         left_stereo_cam = pipeline.create(dai.node.Camera).build(dai.CameraBoardSocket.CAM_B)
         right_stereo_cam = pipeline.create(dai.node.Camera).build(dai.CameraBoardSocket.CAM_C)
@@ -38,9 +42,20 @@ def main():
         # Align Depth image with RGB image
         stereo.setDepthAlign(dai.CameraBoardSocket.CAM_A)
         stereo.setOutputSize(640, 480)
+        stereo.setSubpixel(True)
 
         # doubles the maximum disparity search range to half the min depth (from ~40 to ~20)
         stereo.setExtendedDisparity(True)
+
+        # apply filter range
+        stereo.initialConfig.postProcessing.thresholdFilter.minRange = 50  # Minimum depth in mm
+        stereo.initialConfig.postProcessing.thresholdFilter.maxRange = 2000  # Maximum depth in mm
+
+        # Software confidence to filter out low confidence particles
+        stereo.initialConfig.costMatching.enableSwConfidenceThresholding = True
+        stereo.initialConfig.costMatching.confidenceThreshold = 100  # Adjust based on desired filtration level
+
+
 
         # Create output queues for images
         rgb_queue = rgb_cam.requestOutput((640, 480), fps=15).createOutputQueue(
