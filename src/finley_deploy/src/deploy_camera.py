@@ -34,18 +34,25 @@ def main():
         stereo = pipeline.create(dai.node.StereoDepth)
         left_stereo_cam.requestOutput((640, 400), fps=15).link(stereo.left)
         right_stereo_cam.requestOutput((640, 400), fps=15).link(stereo.right)
-        # Align RGB and Depth images
+
+        # Align Depth image with RGB image
         stereo.setDepthAlign(dai.CameraBoardSocket.CAM_A)
         stereo.setOutputSize(640, 480)
 
+        # doubles the maximum disparity search range to half the min depth (from ~40 to ~20)
+        stereo.setExtendedDisparity(True)
+
+        # Create output queues for images
         rgb_queue = rgb_cam.requestOutput((640, 480), fps=15).createOutputQueue(
-            maxSize=1, #Only hold one frame at a time
+            maxSize=1, # Only hold one frame at a time
             blocking=False) # Drop oldest frame when a new one comes through
         
         depth_queue = stereo.depth.createOutputQueue(
             maxSize=1,
             blocking=False
         )
+
+        # Start camera
         pipeline.start()
 
         bridge = CvBridge()
@@ -58,9 +65,9 @@ def main():
             rgb_publisher.publish(rgb_msg)
 
             depth_frame = depth_queue.get().getCvFrame() # Get most recent frame
-            depth_m = depth_frame.astype(np.float32) / 1000.0
-            depth_m[depth_frame == 0] = np.nan  # no measurement
-            depth_msg = bridge.cv2_to_imgmsg(depth_m, encoding="32FC1")
+            depth_m = depth_frame.astype(np.float32) / 1000.0 # convert data type from uint16 and convert depth measurements to meters
+            depth_m[depth_frame == 0] = np.nan  # remove depth particles measured as 0m
+            depth_msg = bridge.cv2_to_imgmsg(depth_m, encoding="32FC1") # 32FC1 is equivalent to gazebo sim R_FLOAT32 for consistency
             depth_msg.header.stamp = node.get_clock().now().to_msg()
             depth_msg.header.frame_id = "camera"
             depth_publisher.publish(depth_msg)
